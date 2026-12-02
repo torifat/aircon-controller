@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Fan, Settings, SettingsPatch } from '@aircon/api';
+  import type { Fan, FoundConsole, Settings, SettingsPatch } from '@aircon/api';
 
   import { api } from '../lib/api';
   import Stepper from '../lib/components/Stepper.svelte';
@@ -30,6 +30,62 @@
     if (fan === 'high') delete caps[n];
     else caps[n] = fan;
     void save({ max_fan: caps });
+  }
+
+  // A draft, seeded when editing starts: the 5 s poll mustn't overwrite what's being typed.
+  let editing = $state(false);
+  let host = $state('');
+  let port = $state(9005);
+  let saving = $state(false);
+
+  function editAddress() {
+    host = current?.airtouch.host ?? '';
+    port = current?.airtouch.port ?? 9005;
+    found = null;
+    editing = true;
+  }
+
+  async function saveAddress(e: SubmitEvent) {
+    e.preventDefault();
+    // Only what changed: an untouched host keeps following AIRCON_AIRTOUCH_HOST.
+    const patch: SettingsPatch = {};
+    if (host.trim() !== current?.airtouch.host) patch.airtouch_host = host.trim();
+    if (port !== current?.airtouch.port) patch.airtouch_port = port;
+    if (Object.keys(patch).length === 0) {
+      editing = false;
+      return;
+    }
+    saving = true;
+    const ok = await live.patchSettings(patch);
+    saving = false;
+    if (!ok) return;
+    editing = false;
+    // The new console usually answers within a second; don't wait for the next poll.
+    setTimeout(() => void live.refresh(), 1500);
+  }
+
+  let found = $state<FoundConsole[] | null>(null);
+  let searching = $state(false);
+
+  function pick(c: FoundConsole) {
+    host = c.host;
+    port = 9005;
+  }
+
+  async function find() {
+    const ip = host.trim();
+    const near = /^\d{1,3}(\.\d{1,3}){3}$/.test(ip) ? ip : undefined;
+    searching = true;
+    try {
+      found = (await api.discover(near)).consoles;
+      if (found.length === 1) pick(found[0]);
+      else if (found.length === 0)
+        live.flash(`No AirTouch found here${near ? ` or on ${near.replace(/\.\d+$/, '.0/24')}` : ''}`);
+    } catch (e) {
+      live.flash(e instanceof Error ? e.message : String(e));
+    } finally {
+      searching = false;
+    }
   }
 
   let testing = $state(false);
@@ -208,8 +264,55 @@
         </span>
         <span class="text-[13px] text-mu">last reply {ago(current?.airtouch.last_packet_at, live.now)}</span>
       </div>
+      {#if editing}
+        {@const field = 'min-h-11 w-full rounded-xl bg-s2 px-3 text-[15px]'}
+        <form class="flex flex-col gap-3" onsubmit={saveAddress}>
+          <div class="grid grid-cols-[1fr_6rem] gap-2">
+            <label class="flex flex-col gap-1 text-[13px] text-mu">
+              IP address
+              <input class={field} bind:value={host} required autocomplete="off" autocapitalize="off"
+                spellcheck="false" pattern="[^\s:]+" placeholder="192.168.1.20" />
+            </label>
+            <label class="flex flex-col gap-1 text-[13px] text-mu">
+              Port
+              <input class={field} type="number" bind:value={port} required min="1" max="65535" />
+            </label>
+          </div>
+          {#if found?.length}
+            <div class="flex flex-col gap-1">
+              {#each found as c (c.host)}
+                <button type="button" onclick={() => pick(c)} aria-pressed={host === c.host}
+                  class={['flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 text-left',
+                    host === c.host ? 'bg-cool-bg text-cool' : 'bg-s2']}>
+                  <span class="text-[15px] font-semibold">{c.name}</span>
+                  <span class="text-[13px]">{c.host}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+          <div class="flex gap-2">
+            <button type="submit" disabled={saving}
+              class="min-h-11 rounded-xl bg-cool px-4 text-sm font-semibold text-on disabled:opacity-50"
+              >{saving ? 'Saving…' : 'Save'}</button
+            >
+            <button type="button" disabled={saving} onclick={() => (editing = false)}
+              class="min-h-11 rounded-xl border border-line px-4 text-sm font-semibold">Cancel</button
+            >
+            <button type="button" disabled={searching || saving} onclick={find}
+              class="ml-auto min-h-11 rounded-xl border border-line px-4 text-sm font-semibold disabled:opacity-50"
+              >{searching ? 'Searching…' : 'Find'}</button
+            >
+          </div>
+          <p class="m-0 text-[13px] leading-snug text-mu">
+            Find searches the controller's network and every address in the /24 of the IP above.
+          </p>
+        </form>
+      {/if}
       <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-        <dt class="text-mu">Address</dt><dd class="m-0">{current?.airtouch.host ?? '—'}:9005</dd>
+        {#if !editing}
+          <dt class="text-mu">Address</dt>
+          <dd class="m-0">{current?.airtouch.host ?? '—'}:{current?.airtouch.port ?? 9005}</dd>
+        {/if}
         <dt class="text-mu">Console</dt><dd class="m-0">{current?.airtouch.console_version ?? '—'}</dd>
         <dt class="text-mu">Rooms</dt><dd class="m-0">{zones.length}</dd>
         {#if ac}
@@ -220,10 +323,17 @@
           <dt class="text-mu">Error</dt><dd class="m-0 text-err">{current.airtouch.last_error}</dd>
         {/if}
       </dl>
-      <button type="button" disabled={testing} onclick={test}
-        class="min-h-11 self-start rounded-xl border border-line px-4 text-sm font-semibold disabled:opacity-50"
-        >{testing ? 'Checking…' : 'Test connection'}</button
-      >
+      {#if !editing}
+        <div class="flex gap-2">
+          <button type="button" disabled={testing} onclick={test}
+            class="min-h-11 rounded-xl border border-line px-4 text-sm font-semibold disabled:opacity-50"
+            >{testing ? 'Checking…' : 'Test connection'}</button
+          >
+          <button type="button" onclick={editAddress}
+            class="min-h-11 rounded-xl border border-line px-4 text-sm font-semibold">Change address</button
+          >
+        </div>
+      {/if}
     </div>
 
     {#if current}

@@ -52,8 +52,10 @@ pub enum ActionError {
 
 impl<D: Device> Controller<D> {
     pub fn new(device: Arc<D>, store: Store, clock: Clock) -> Arc<Self> {
+        let settings = store.load_settings();
+        device.set_address(settings.airtouch_host.clone(), settings.airtouch_port);
         let state = State {
-            settings: store.load_settings(),
+            settings,
             runtime: store.load_runtime(),
             decision: None,
             snapshot: None,
@@ -451,6 +453,18 @@ impl<D: Device> Controller<D> {
                 st.runtime.parked = false;
                 self.store.save_runtime(&st.runtime);
             }
+            if (&before.airtouch_host, before.airtouch_port)
+                != (&after.airtouch_host, after.airtouch_port)
+            {
+                self.device
+                    .set_address(after.airtouch_host.clone(), after.airtouch_port);
+                // Show "Connecting" rather than the old console's rooms or a reconnect,
+                // and don't take whatever the console answers with for a manual change.
+                st.snapshot = None;
+                st.last_status = None;
+                st.runtime.expected = None;
+                self.store.save_runtime(&st.runtime);
+            }
             drop(st);
             self.poke();
         }
@@ -574,16 +588,18 @@ fn settings_diff(before: &Settings, after: &Settings) -> Vec<String> {
     a.iter()
         .filter_map(|(k, va)| {
             let vb = b.get(k)?;
-            (va != vb).then(|| format!("{k} {} → {}", show(va), show(vb)))
+            (va != vb).then(|| format!("{k} {} → {}", show(k, va), show(k, vb)))
         })
         .collect()
 }
 
-fn show(v: &serde_json::Value) -> String {
+fn show(key: &str, v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::Bool(true) => "on".into(),
         serde_json::Value::Bool(false) => "off".into(),
-        serde_json::Value::Null => "all".into(),
+        serde_json::Value::Null if key == "zones" => "all".into(),
+        serde_json::Value::Null => "default".into(),
+        serde_json::Value::String(s) => s.clone(),
         other => other.to_string(),
     }
 }

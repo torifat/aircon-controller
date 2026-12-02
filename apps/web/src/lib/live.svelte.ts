@@ -70,14 +70,20 @@ class Live {
     return true;
   }
 
-  async patchSettings(patch: SettingsPatch) {
+  async patchSettings(patch: SettingsPatch): Promise<boolean> {
     try {
       this.settings = await api.patchSettings(patch);
-      this.state = await api.tick();
     } catch (e) {
       this.flash(e instanceof Error ? e.message : String(e));
       await this.loadSettings();
+      return false;
     }
+    try {
+      this.state = await api.tick();
+    } catch {
+      // Saved; the next poll catches up.
+    }
+    return true;
   }
 
   flash(message: string) {

@@ -57,4 +57,12 @@ targets: { [key in number]: number },
  * gets a cold draft, so it tops out lower; the fan still goes higher for a bigger
  * room that needs it. Rooms not listed can ask for High.
  */
-max_fan: { [key in number]: Fan }, };
+max_fan: { [key in number]: Fan }, 
+/**
+ * AirTouch console address; `None` falls back to `AIRCON_AIRTOUCH_HOST`.
+ */
+airtouch_host: string | null, 
+/**
+ * `None` is the console's usual 9005.
+ */
+airtouch_port: number | null, };

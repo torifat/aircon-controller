@@ -3,6 +3,7 @@
 import type {
   ActivityKind,
   ActivityResponse,
+  DiscoverResponse,
   HistoryResponse,
   PauseResponse,
   Settings,
@@ -59,4 +60,7 @@ export const api = {
   setAc: (on: boolean) => request<unknown>('PUT', '/api/ac', { on }),
   pause: (minutes: number) => request<PauseResponse>('POST', '/api/pause', { minutes }),
   resume: () => request<unknown>('POST', '/api/resume'),
+  /** AirTouch consoles on the controller's network and on `near`'s /24 (else the current address's). */
+  discover: (near?: string) =>
+    request<DiscoverResponse>('POST', '/api/airtouch/discover', near ? { near } : undefined),
 };

@@ -200,6 +200,10 @@ pub struct Settings {
     /// gets a cold draft, so it tops out lower; the fan still goes higher for a bigger
     /// room that needs it. Rooms not listed can ask for High.
     pub max_fan: BTreeMap<u8, Fan>,
+    /// AirTouch console address; `None` falls back to `AIRCON_AIRTOUCH_HOST`.
+    pub airtouch_host: Option<String>,
+    /// `None` is the console's usual 9005.
+    pub airtouch_port: Option<u16>,
 }
 
 impl Default for Settings {
@@ -224,6 +228,8 @@ impl Default for Settings {
             zones: None,
             targets: BTreeMap::new(),
             max_fan: BTreeMap::new(),
+            airtouch_host: None,
+            airtouch_port: None,
         }
     }
 }

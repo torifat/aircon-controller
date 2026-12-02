@@ -1,6 +1,7 @@
 //! HTTP API for the UI. Response and request shapes are exported to TypeScript.
 
 use std::collections::BTreeMap;
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -13,7 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use tower_http::services::{ServeDir, ServeFile};
 use ts_rs::TS;
 
-use crate::airtouch::{Device, DeviceInfo};
+use crate::airtouch::{Device, DeviceInfo, FoundConsole};
 use crate::controller::{ActionError, Controller, summary};
 use crate::models::{
     ActivityKind, Command, Decision, Direction, Fan, Settings, Status, ZoneEval, ZoneReading,
@@ -41,6 +42,7 @@ pub fn router<D: Device>(controller: Arc<Controller<D>>, ui_dir: Option<PathBuf>
         .route("/api/ac", put(put_ac::<D>))
         .route("/api/pause", post(pause::<D>))
         .route("/api/resume", post(resume::<D>))
+        .route("/api/airtouch/discover", post(discover::<D>))
         .with_state(controller);
     match ui_dir {
         // Single-page app: unknown paths fall back to index.html.
@@ -438,6 +440,9 @@ pub struct SettingsPatch {
     pub targets: Option<BTreeMap<u8, f64>>,
     /// Replaces the whole map; a room left out can ask for High again.
     pub max_fan: Option<BTreeMap<u8, Fan>>,
+    /// Reconnects to the console there.
+    pub airtouch_host: Option<String>,
+    pub airtouch_port: Option<u16>,
 }
 
 /// A patch field that tells an explicit `null` apart from a missing field.
@@ -497,6 +502,16 @@ impl SettingsPatch {
                 "max_fan must be low, medium or high".into(),
             ));
         }
+        if let Some(host) = &self.airtouch_host
+            && (host.is_empty() || host.contains(|c: char| c.is_whitespace() || c == ':'))
+        {
+            return Err(ApiError::Invalid(
+                "airtouch_host must be an IP or host name, without the port".into(),
+            ));
+        }
+        if self.airtouch_port == Some(0) {
+            return Err(ApiError::Invalid("airtouch_port must be 1-65535".into()));
+        }
         let mut out = s.clone();
         macro_rules! take {
             ($($f:ident),*) => { $( if let Some(v) = self.$f { out.$f = v; } )* };
@@ -521,6 +536,8 @@ impl SettingsPatch {
             targets,
             max_fan
         );
+        out.airtouch_host = self.airtouch_host.or(out.airtouch_host);
+        out.airtouch_port = self.airtouch_port.or(out.airtouch_port);
         match self.zones {
             Nullable::Absent => {}
             Nullable::Null => out.zones = None,
@@ -621,4 +638,39 @@ async fn pause<D: Device>(
 async fn resume<D: Device>(State(c): Ctl<D>) -> Json<serde_json::Value> {
     c.resume().await;
     ok()
+}
+
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, optional_fields)]
+pub struct DiscoverRequest {
+    /// An IP on the console's network, whose /24 is searched; the current address if left
+    /// out.
+    pub near: Option<String>,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct DiscoverResponse {
+    pub consoles: Vec<FoundConsole>,
+}
+
+async fn discover<D: Device>(
+    State(c): Ctl<D>,
+    body: Option<Json<DiscoverRequest>>,
+) -> ApiResult<DiscoverResponse> {
+    let near = match body.and_then(|Json(b)| b.near) {
+        Some(ip) => Some(
+            ip.parse::<Ipv4Addr>()
+                .map_err(|_| ApiError::Invalid("near must be an IPv4 address".into()))?,
+        ),
+        // A host name has no /24 to search.
+        None => c.device.info().host.and_then(|h| h.parse().ok()),
+    };
+    let consoles = c
+        .device
+        .discover(near)
+        .await
+        .map_err(|e| ApiError::Unavailable(format!("Couldn't search the network: {e:#}")))?;
+    Ok(Json(DiscoverResponse { consoles }))
 }

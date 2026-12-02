@@ -1,13 +1,13 @@
 //! `aircon`: the controller service.
 //!
 //! Configuration is by environment variable:
-//!   AIRCON_AIRTOUCH_HOST  AirTouch 5 console IP (required)
+//!   AIRCON_AIRTOUCH_HOST  AirTouch 5 console IP, until one is set in Settings
 //!   AIRCON_DB_PATH        SQLite file (default ./data/aircon.db)
 //!   AIRCON_UI_DIR         built UI to serve at / (optional)
 //!   AIRCON_LISTEN         listen address (default 0.0.0.0:8080)
 //!   RUST_LOG              log filter (default info)
-//! Everything tunable at runtime (dry run, deadband, ...) lives in the database and is
-//! changed through the API.
+//! Everything tunable at runtime (dry run, deadband, the AirTouch address, ...) lives in
+//! the database and is changed through the API.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,7 +28,8 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let host = std::env::var("AIRCON_AIRTOUCH_HOST")
-        .context("AIRCON_AIRTOUCH_HOST is required (the AirTouch 5 console's IP)")?;
+        .ok()
+        .filter(|h| !h.is_empty());
     let db =
         PathBuf::from(std::env::var("AIRCON_DB_PATH").unwrap_or_else(|_| "data/aircon.db".into()));
     let ui_dir = std::env::var_os("AIRCON_UI_DIR").map(PathBuf::from);

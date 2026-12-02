@@ -8,4 +8,8 @@ export type SettingsPatch = { enabled?: boolean, dry_run?: boolean, deadband?: n
 /**
  * Replaces the whole map; a room left out can ask for High again.
  */
-max_fan?: { [key in number]: Fan }, };
+max_fan?: { [key in number]: Fan }, 
+/**
+ * Reconnects to the console there.
+ */
+airtouch_host?: string, airtouch_port?: number, };

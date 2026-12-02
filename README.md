@@ -70,16 +70,20 @@ curl -s -X PATCH localhost:8080/api/settings -H 'content-type: application/json'
   -d '{"dry_run": false}'                      # go live
 ```
 
-| Env                    | Default                                           |                                     |
-| ---------------------- | ------------------------------------------------- | ----------------------------------- |
-| `AIRCON_AIRTOUCH_HOST` | —                                                 | AirTouch 5 console IP (required)    |
-| `AIRCON_DB_PATH`       | `data/aircon.db` (`/data/aircon.db` in the image) | SQLite: history, activity, settings |
-| `AIRCON_UI_DIR`        | —                                                 | built UI served at `/`              |
-| `AIRCON_LISTEN`        | `0.0.0.0:8080`                                    |                                     |
-| `RUST_LOG`             | `info`                                            |                                     |
+| Env                    | Default                                           |                                                     |
+| ---------------------- | ------------------------------------------------- | --------------------------------------------------- |
+| `AIRCON_AIRTOUCH_HOST` | —                                                 | AirTouch 5 console IP, until one is set in Settings |
+| `AIRCON_DB_PATH`       | `data/aircon.db` (`/data/aircon.db` in the image) | SQLite: history, activity, settings                 |
+| `AIRCON_UI_DIR`        | —                                                 | built UI served at `/`                              |
+| `AIRCON_LISTEN`        | `0.0.0.0:8080`                                    |                                                     |
+| `RUST_LOG`             | `info`                                            |                                                     |
 
-Everything else (dry run, deadband, fan thresholds, timings, which rooms count) is a setting,
-changed through the API and kept in the database.
+Everything else (dry run, deadband, fan thresholds, timings, which rooms count, the AirTouch
+address and port) is a setting, changed through the API and kept in the database. An address
+saved in Settings wins over `AIRCON_AIRTOUCH_HOST`; the port defaults to 9005. **Find** there
+broadcasts the AirTouch discovery request (UDP 49005), which only reaches the controller's own
+network, and asks every address in the /24 of the IP in the form for its console version on
+9005, which works across routers.
 
 ## API
 
@@ -93,6 +97,7 @@ changed through the API and kept in the database.
 | `PATCH /api/zones/{n}`                   | `{"on": true, "target": 23.5}`                                      |
 | `PUT /api/ac`                            | `{"on": false}`                                                     |
 | `POST /api/pause` / `POST /api/resume`   | `{"minutes": 30}`                                                   |
+| `POST /api/airtouch/discover`            | `{"near": "192.168.1.20"}`: consoles here and on that /24           |
 | `GET /healthz`, `GET /readyz`            | liveness; readiness = connected to AirTouch                         |
 
 ## Release

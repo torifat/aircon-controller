@@ -1,9 +1,10 @@
 //! End-to-end through the HTTP API, with a fake console that applies commands to itself.
 
+use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use aircon_server::airtouch::{Device, DeviceInfo};
+use aircon_server::airtouch::{Device, DeviceInfo, FoundConsole};
 use aircon_server::api::router;
 use aircon_server::controller::Controller;
 use aircon_server::models::{
@@ -35,6 +36,10 @@ struct Fake {
     ready: Notify,
     /// Zone commands are recorded but not applied, like one the console lost.
     stubborn: AtomicBool,
+    /// Last `set_address`, resolved against 192.0.2.1:9005.
+    address: Mutex<(String, u16)>,
+    /// Each `discover`'s `near`.
+    searched: Mutex<Vec<Option<Ipv4Addr>>>,
 }
 
 fn zone(number: u8, name: &str, temp: f64, on: bool, control: ZoneControl) -> ZoneReading {
@@ -77,6 +82,8 @@ impl Fake {
             sent: Mutex::new(Vec::new()),
             ready: Notify::new(),
             stubborn: AtomicBool::new(false),
+            address: Mutex::new(("192.0.2.1".into(), 9005)),
+            searched: Mutex::new(Vec::new()),
         })
     }
 
@@ -104,8 +111,10 @@ impl Device for Fake {
     }
 
     fn info(&self) -> DeviceInfo {
+        let (host, port) = self.address.lock().unwrap().clone();
         DeviceInfo {
-            host: "192.0.2.1".into(),
+            host: Some(host),
+            port,
             connected: self.connected.load(Ordering::SeqCst),
             last_packet_at: None,
             last_error: self.last_error.lock().unwrap().clone(),
@@ -115,6 +124,21 @@ impl Device for Fake {
 
     fn ready(&self) -> &Notify {
         &self.ready
+    }
+
+    fn set_address(&self, host: Option<String>, port: Option<u16>) {
+        *self.address.lock().unwrap() = (
+            host.unwrap_or_else(|| "192.0.2.1".into()),
+            port.unwrap_or(9005),
+        );
+    }
+
+    async fn discover(&self, near: Option<Ipv4Addr>) -> anyhow::Result<Vec<FoundConsole>> {
+        self.searched.lock().unwrap().push(near);
+        Ok(vec![FoundConsole {
+            host: "192.0.2.7".into(),
+            name: "AirTouch 5".into(),
+        }])
     }
 
     async fn send_ac(&self, cmd: Command) -> anyhow::Result<()> {
@@ -430,6 +454,106 @@ async fn settings_validation() {
         )
         .await;
     assert_eq!(body["zones"], Value::Null);
+}
+
+#[tokio::test]
+async fn airtouch_address_from_settings() {
+    let env = Env::new();
+    env.go_live().await;
+    env.tick().await;
+    let state = env.get("/api/state").await;
+    assert_eq!(state["airtouch"]["host"], "192.0.2.1");
+    assert_eq!(state["airtouch"]["port"], 9005);
+
+    for bad in [
+        json!({ "airtouch_host": "" }),
+        json!({ "airtouch_host": "192.0.2.9:9005" }),
+        json!({ "airtouch_host": "192.0.2 .9" }),
+        json!({ "airtouch_port": 0 }),
+        json!({ "airtouch_port": 70000 }),
+    ] {
+        let (status, _) = env
+            .call(Method::PATCH, "/api/settings", Some(bad.clone()))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+
+    // The old address stopped answering.
+    env.fake.set_connected(false);
+    env.tick().await;
+    let (status, body) = env
+        .call(
+            Method::PATCH,
+            "/api/settings",
+            Some(json!({ "airtouch_host": "192.0.2.9", "airtouch_port": 9006 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["airtouch_host"], "192.0.2.9");
+    assert_eq!(body["airtouch_port"], 9006);
+    let state = env.tick().await;
+    assert_eq!(state["airtouch"]["host"], "192.0.2.9");
+    assert_eq!(state["airtouch"]["port"], 9006);
+    assert_eq!(state["controller"]["status"], "starting");
+    let items = env.get("/api/activity?kind=info").await["items"].clone();
+    assert_eq!(
+        items[0]["reason"],
+        "airtouch_host default → 192.0.2.9, airtouch_port default → 9006"
+    );
+
+    // The first check went High; the console answering now runs Low. Not a manual change.
+    env.fake.ac.lock().unwrap().fan = Fan::Low;
+    env.fake.set_connected(true);
+    let state = env.tick().await;
+    assert_ne!(state["controller"]["status"], "paused");
+    assert!(env.titles(&["external"]).await.is_empty());
+    let titles = env.titles(&["info"]).await;
+    assert!(
+        !titles.iter().any(|t| t == "Reconnected to AirTouch"),
+        "{titles:?}"
+    );
+}
+
+#[tokio::test]
+async fn discovery() {
+    let env = Env::new();
+    let (status, body) = env.call(Method::POST, "/api/airtouch/discover", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!({ "consoles": [{ "host": "192.0.2.7", "name": "AirTouch 5" }] })
+    );
+    let near = |ip: &str| Some(json!({ "near": ip }));
+    let (status, _) = env
+        .call(Method::POST, "/api/airtouch/discover", near("192.0.2.50"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = env
+        .call(Method::POST, "/api/airtouch/discover", near("airtouch.lan"))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Searches around the current address unless told where.
+    assert_eq!(
+        *env.fake.searched.lock().unwrap(),
+        [
+            Some(Ipv4Addr::new(192, 0, 2, 1)),
+            Some(Ipv4Addr::new(192, 0, 2, 50))
+        ]
+    );
+}
+
+#[tokio::test]
+async fn airtouch_address_survives_restart() {
+    let fake = Fake::new();
+    let store = Store::memory().unwrap();
+    let mut settings = store.load_settings();
+    settings.airtouch_host = Some("192.0.2.9".into());
+    store.save_settings(&settings);
+    let _env = Env::with_store(Arc::clone(&fake), store);
+    assert_eq!(
+        *fake.address.lock().unwrap(),
+        ("192.0.2.9".to_owned(), 9005)
+    );
 }
 
 #[tokio::test]

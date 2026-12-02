@@ -31,6 +31,7 @@ function state(
     build: { version: 'dev', commit: null },
     airtouch: {
       host: 'x',
+      port: 9005,
       connected: true,
       last_packet_at: 0,
       last_error: null,
