@@ -1,0 +1,67 @@
+--- a/homepage/homepage.yaml
++++ b/homepage/homepage.yaml
+@@ -80,8 +80,32 @@
+ 
+     providers:
+       openweathermap: "{{HOMEPAGE_VAR_OPENWEATHERMAP_KEY}}"
+-  custom.css: ""
+-  custom.js: ""
++  custom.css: |
++    #climate-rooms {
++      width: min(100%, 670px);
++      height: 70px;
++      border: 0;
++      align-self: center;
++    }
++    @media (max-width: 740px) {
++      #climate-rooms { height: 100px; }
++    }
++  custom.js: |
++    (() => {
++      function mountClimate() {
++        const header = document.getElementById("widgets-wrap");
++        if (!header || document.getElementById("climate-rooms")) return;
++        const frame = document.createElement("iframe");
++        frame.id = "climate-rooms";
++        frame.title = "Climate room controls";
++        frame.src = "https://aircon.rifat.homes/widget";
++        header.prepend(frame);
++      }
++      new MutationObserver(mountClimate).observe(document.documentElement, {
++        childList: true, subtree: true
++      });
++      mountClimate();
++    })();
+   bookmarks.yaml: ""
+   services.yaml: |
+     # - Header:
+@@ -236,29 +260,6 @@
+               url: http://qui.media.svc.cluster.local:7476
+               key: "{{HOMEPAGE_VAR_QUI_KEY}}"
+   widgets.yaml: |
+-    # Climate (aircon-controller): AC state and each room as "temperature / target".
+-    # Fields are zone numbers, so renaming a room in AirTouch doesn't break them.
+-    - customapi:
+-        url: http://aircon.aircon.svc.cluster.local:8080/api/summary
+-        icon: mdi-air-conditioner
+-        href: https://aircon.rifat.homes
+-        refreshInterval: 15000
+-        mappings:
+-          - field: ac
+-            label: AC
+-          - field: zones.3
+-            label: Study
+-          - field: zones.2
+-            label: Mouni
+-          - field: zones.4
+-            label: Guest
+-          - field: zones.0
+-            label: Master
+-          - field: zones.1
+-            label: Ada
+-          - field: zones.5
+-            label: Living
+-
+     # - kubernetes:
+     #     cluster:
+     #       show: true
