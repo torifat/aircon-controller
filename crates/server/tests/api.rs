@@ -820,3 +820,40 @@ async fn dampers_rest_while_the_ac_is_off() {
     assert!(env.fake.ac.lock().unwrap().on);
     assert!(zone_sends() > 0);
 }
+
+#[tokio::test]
+async fn summary_for_dashboards() {
+    let env = Env::new();
+    let body = env.get("/api/summary").await;
+    assert_eq!(body["ac"], "Starting");
+    assert_eq!(body["zones"]["15"], "–");
+
+    env.tick().await;
+    let body = env.get("/api/summary").await;
+    assert_eq!(body["ac"], "Cool · Low");
+    assert_eq!(
+        body["zones"],
+        json!({ "0": "24.3 off", "2": "24.7 / 24", "3": "26.9 / 24" })
+    );
+
+    env.call(Method::POST, "/api/pause", Some(json!({ "minutes": 15 })))
+        .await;
+    env.tick().await;
+    assert_eq!(env.get("/api/summary").await["ac"], "Paused 15m");
+
+    env.call(Method::POST, "/api/resume", None).await;
+    env.go_live().await;
+    for z in env.fake.zones.lock().unwrap().iter_mut() {
+        z.temperature = Some(23.0);
+    }
+    env.tick().await;
+    let body = env.get("/api/summary").await;
+    assert_eq!(body["ac"], "Idle");
+    assert_eq!(body["zones"]["2"], "23.0 / 24");
+
+    env.fake.set_connected(false);
+    env.tick().await;
+    let body = env.get("/api/summary").await;
+    assert_eq!(body["ac"], "Offline");
+    assert_eq!(body["zones"]["2"], "–");
+}

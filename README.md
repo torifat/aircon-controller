@@ -91,6 +91,7 @@ network, and asks every address in the /24 of the IP in the form for its console
 | ---------------------------------------- | ------------------------------------------------------------------- |
 | `GET /api/state`                         | AC, zones (with target, gap, driving), controller status and reason |
 | `POST /api/tick`                         | run a check now; returns state                                      |
+| `GET /api/summary`                       | AC and each room as short text, for a dashboard widget              |
 | `GET /api/history?hours=24`              | per-zone temperature/target/on and AC on/fan/setpoint, bucketed     |
 | `GET /api/activity?kind=&before=&limit=` | decisions, info, external changes, errors                           |
 | `GET` / `PATCH /api/settings`            | tunables                                                            |

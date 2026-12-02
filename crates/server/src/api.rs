@@ -31,6 +31,7 @@ pub fn router<D: Device>(controller: Arc<Controller<D>>, ui_dir: Option<PathBuf>
         )
         .route("/readyz", get(readyz::<D>))
         .route("/api/state", get(state::<D>))
+        .route("/api/summary", get(dashboard_summary::<D>))
         .route("/api/tick", post(tick::<D>))
         .route("/api/history", get(history::<D>))
         .route("/api/activity", get(activity::<D>))
@@ -256,6 +257,76 @@ async fn readyz<D: Device>(State(c): Ctl<D>) -> Result<Json<serde_json::Value>, 
 
 async fn state<D: Device>(State(c): Ctl<D>) -> Json<StateResponse> {
     Json(build_state(&c).await)
+}
+
+// summary
+
+/// One line per item for a dashboard (homepage's `customapi` widget): the AC, then each room
+/// by zone number as "24.5 / 24" (temperature / target) or "25.3 off".
+#[derive(Serialize)]
+pub struct SummaryResponse {
+    pub ac: String,
+    pub zones: BTreeMap<u8, String>,
+}
+
+/// AirTouch 5 has at most 16 zones.
+const MAX_ZONES: u8 = 16;
+
+fn summary_ac(s: &StateResponse) -> String {
+    let c = &s.controller;
+    match (c.status, &s.ac) {
+        (Status::Starting, _) => "Starting".into(),
+        (Status::Disconnected, _) | (_, None) => "Offline".into(),
+        (Status::Error, Some(ac)) => format!("Error {}", ac.error_code),
+        (Status::Paused, _) => match c.paused_until {
+            Some(until) => format!("Paused {}m", ((until - s.now) / 60.0).ceil().max(1.0)),
+            None => "Paused".into(),
+        },
+        // We turned the AC off at target: it comes back on by itself.
+        (Status::Idle, _) => "Idle".into(),
+        (_, Some(ac)) if !ac.on => "Off".into(),
+        (Status::Disabled, _) => "Manual".into(),
+        (_, Some(ac)) => {
+            let mode = match ac.direction {
+                Direction::Cool => "Cool",
+                Direction::Heat => "Heat",
+                Direction::None => "Fan",
+            };
+            let fan = match ac.fan {
+                Fan::Medium => "Med",
+                f => f.title(),
+            };
+            format!("{mode} · {fan}")
+        }
+    }
+}
+
+fn summary_zone(z: &ZoneState) -> String {
+    match (z.reading.temperature, z.reading.on, z.target) {
+        (None, _, _) => "–".into(),
+        (Some(t), false, _) => format!("{t:.1} off"),
+        (Some(t), true, Some(target)) => format!("{t:.1} / {target}"),
+        (Some(t), true, None) => format!("{t:.1}"),
+    }
+}
+
+async fn dashboard_summary<D: Device>(State(c): Ctl<D>) -> Json<SummaryResponse> {
+    let s = build_state(&c).await;
+    let offline = matches!(s.controller.status, Status::Starting | Status::Disconnected);
+    // Offline, the last readings are stale; with none, keep every key so the widget shows
+    // dashes rather than blanks.
+    let zones = if offline || s.zones.is_empty() {
+        (0..MAX_ZONES).map(|n| (n, "–".into())).collect()
+    } else {
+        s.zones
+            .iter()
+            .map(|z| (z.reading.number, summary_zone(z)))
+            .collect()
+    };
+    Json(SummaryResponse {
+        ac: summary_ac(&s),
+        zones,
+    })
 }
 
 async fn tick<D: Device>(State(c): Ctl<D>) -> Json<StateResponse> {
