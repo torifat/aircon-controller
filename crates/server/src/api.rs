@@ -40,6 +40,7 @@ pub fn router<D: Device>(controller: Arc<Controller<D>>, ui_dir: Option<PathBuf>
             get(get_settings::<D>).patch(patch_settings::<D>),
         )
         .route("/api/zones/{number}", patch(patch_zone::<D>))
+        .route("/api/zones/{number}/favourite", put(set_favourite::<D>))
         .route("/api/ac", put(put_ac::<D>))
         .route("/api/pause", post(pause::<D>))
         .route("/api/resume", post(resume::<D>))
@@ -101,6 +102,7 @@ type ApiResult<T> = Result<Json<T>, ApiError>;
 #[derive(Serialize, TS)]
 #[ts(export)]
 pub struct StateResponse {
+    pub favourites: Vec<u8>,
     pub now: f64,
     pub build: BuildInfo,
     pub airtouch: DeviceInfo,
@@ -188,6 +190,7 @@ async fn build_state<D: Device>(c: &Controller<D>) -> StateResponse {
     let worst = d.worst.as_ref().map(|w| w.number);
     let snap = st.snapshot.as_ref();
     StateResponse {
+        favourites: st.favourites.clone(),
         now: (c.clock)(),
         build: BuildInfo {
             version: crate::version().to_owned(),
@@ -683,6 +686,28 @@ async fn patch_zone<D: Device>(
     in_range("target", p.target, 10.0, 32.0)?;
     c.set_zone(number, p.on, p.target).await?;
     Ok(ok())
+}
+
+async fn set_favourite<D: Device>(
+    State(c): Ctl<D>,
+    Path(number): Path<u8>,
+    Json(selected): Json<bool>,
+) -> ApiResult<Vec<u8>> {
+    if number >= MAX_ZONES {
+        return Err(ApiError::Invalid("invalid room number".into()));
+    }
+    let mut st = c.state().await;
+    if st.favourites.contains(&number) != selected {
+        let mut rooms = st.favourites.clone();
+        if selected {
+            rooms.push(number);
+        } else {
+            rooms.retain(|n| *n != number);
+        }
+        c.store.save_favourites(&rooms)?;
+        st.favourites = rooms;
+    }
+    Ok(Json(st.favourites.clone()))
 }
 
 async fn put_ac<D: Device>(

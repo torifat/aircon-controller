@@ -1,20 +1,26 @@
 <script lang="ts">
-  import { AirVent } from '@lucide/svelte';
+  import { CircleAlert, Fan, Power, Snowflake, Sun, Unplug } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { deg } from '../lib/format';
   import { hero } from '../lib/hero';
   import { live } from '../lib/live.svelte';
 
-  const pins = [
-    { number: 3, name: 'Study' },
-    { number: 2, name: 'Mouni' },
-    { number: 4, name: 'Guest Room' },
-  ];
   live.start();
   let pending = $state<number[]>([]);
   let failure = $state('');
   let online = $derived(!live.error && live.state?.airtouch.connected);
   let status = $derived(live.error ? 'Offline' : live.state ? hero(live.state, live.settings).pill : 'Connecting');
+
+  let ac = $derived(live.state?.ac);
+  let ModeIcon = $derived.by(() => {
+    if (failure || live.state?.controller.status === 'error') return CircleAlert;
+    if (!online) return Unplug;
+    if (!ac?.on) return Power;
+    if (ac.direction === 'cool') return Snowflake;
+    if (ac.direction === 'heat') return Sun;
+    return Fan;
+  });
+  let linkLabel = $derived(`Open Climate · ${failure || status}`);
 
   async function toggle(number: number, on: boolean) {
     if (!online || pending.includes(number)) return;
@@ -33,47 +39,76 @@
 
 <svelte:head><title>Climate · Rooms</title></svelte:head>
 <main aria-label="Climate">
-  <a href="/" target="_top" title="Open Climate">
-    <AirVent size={26} strokeWidth={1.6} />
-    <span><strong>Climate</strong><small aria-live="polite">{failure || status}</small></span>
+  <a href="/" target="_top" title={linkLabel} aria-label={linkLabel}
+    class:cool={ModeIcon === Snowflake} class:warm={ModeIcon === Sun} class:alert={ModeIcon === CircleAlert}>
+    <ModeIcon size={24} strokeWidth={1.6} aria-hidden="true" />
   </a>
-  <section aria-label="Pinned rooms">
-    {#each pins as pin (pin.number)}
-      {@const room = live.state?.zones.find((z) => z.number === pin.number)}
-      {@const name = room?.name || pin.name}
-      <button type="button" role="switch" aria-label={name} aria-checked={room?.on ?? false}
-        disabled={!online || !room || pending.includes(pin.number)}
-        onclick={() => room && toggle(pin.number, !room.on)}>
+  {#each live.state?.favourites ?? [] as number (number)}
+    {@const room = live.state?.zones.find((z) => z.number === number)}
+    {#if room}
+      {@const name = room.name}
+      <button
+        type="button"
+        role="switch"
+        aria-label={name}
+        aria-checked={room.on}
+        aria-describedby={'temps-' + number}
+        class:on={online && room.on}
+        title={name + (room.on ? ' · On' : ' · Off')}
+        disabled={!online || pending.includes(number)}
+        onclick={() => toggle(number, !room.on)}
+      >
         <span class="name">{name}</span>
-        <span class="temps" title="Current / target">{deg(online ? room?.temperature : null)}<span> / {deg(online ? room?.target : null)}</span></span>
-        <i aria-hidden="true"></i>
+        <span class="temps" id={'temps-' + number}>
+          <span class="sr-only">Current </span>{deg(online ? room.temperature : null)}<span class="target">
+            / <span class="sr-only">target </span>{deg(online ? room.target : null)}</span>
+        </span>
       </button>
-    {/each}
-  </section>
+    {/if}
+  {/each}
+  {#if live.state?.favourites.length === 0}
+    <small>Choose rooms in Climate Settings → Homepage favourites.</small>
+  {/if}
+  <span role="status" class="sr-only">{failure || status}</span>
 </main>
 
 <style>
   :global(html), :global(body) { background: transparent; }
-  main { color: #e1e6ed; display: flex; align-items: center; min-height: 68px; gap: 18px; padding: 3px 6px; }
-  a { display: flex; align-items: center; gap: 10px; padding: 4px; text-decoration: none; }
-  a:hover strong { text-decoration: underline; }
-  strong, small { display: block; }
-  strong { font-size: 15px; font-weight: 550; }
-  small { color: #acb8c7; font-size: 12px; }
-  section { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); gap: 0 16px; }
-  button { display: grid; grid-template-columns: 1fr auto 25px; align-items: center; gap: 10px; padding: 4px 8px 4px 14px; min-height: 30px; border-left: 1px solid #ffffff22; font-size: 14px; text-align: left; }
-  button:hover:enabled { background: #ffffff0d; }
-  button:disabled { opacity: .6; }
-  .temps { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 550; }
-  .temps span { color: #aab4c1; font-weight: 400; }
-  i { width: 25px; height: 14px; border-radius: 10px; background: #55616f; padding: 2px; }
-  i::after { content: ''; display: block; background: #edf2f5; width: 10px; height: 10px; border-radius: 50%; }
-  [aria-checked=true] i { background: #457d66; }
-  [aria-checked=true] i::after { transform: translateX(11px); }
-  @media (max-width: 600px) {
-    main { gap: 8px; }
-    section { grid-auto-flow: row; flex: 1; }
-    button { gap: 6px; }
-    a { flex-direction: column; gap: 0; }
+  main {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    min-height: 68px;
+    padding: 3px;
+    color: #e1e6ed;
   }
+  a {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    color: #aab4c1;
+  }
+  .cool { color: #89cbf2; }
+  .warm { color: #eabc77; }
+  .alert { color: #f39b8e; }
+  button {
+    display: grid;
+    align-content: center;
+    min-width: 104px;
+    height: 44px;
+    padding: 0 10px;
+    border: 1px solid #ffffff2b;
+    border-radius: 8px;
+    background: #171b20aa;
+    text-align: left;
+  }
+  button.on { background: #82cc9b20; border-color: #8bc6a599; }
+  button:enabled:hover, a:hover { box-shadow: inset 0 0 0 1px #ffffff55; }
+  button:disabled { opacity: 0.65; }
+  .name { font-size: 14px; line-height: 17px; font-weight: 500; }
+  .temps { font-size: 13px; line-height: 16px; font-weight: 400; white-space: nowrap; }
+  .target { color: #aab4c1; }
 </style>

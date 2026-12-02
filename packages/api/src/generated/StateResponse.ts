@@ -5,4 +5,4 @@ import type { ControllerState } from "./ControllerState";
 import type { DeviceInfo } from "./DeviceInfo";
 import type { ZoneState } from "./ZoneState";
 
-export type StateResponse = { now: number, build: BuildInfo, airtouch: DeviceInfo, ac: AcState | null, zones: Array<ZoneState>, controller: ControllerState, };
+export type StateResponse = { favourites: Array<number>, now: number, build: BuildInfo, airtouch: DeviceInfo, ac: AcState | null, zones: Array<ZoneState>, controller: ControllerState, };

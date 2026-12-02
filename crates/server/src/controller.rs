@@ -29,6 +29,7 @@ pub struct Controller<D> {
 }
 
 pub struct State {
+    pub favourites: Vec<u8>,
     pub settings: Settings,
     pub runtime: Runtime,
     pub decision: Option<Decision>,
@@ -55,6 +56,7 @@ impl<D: Device> Controller<D> {
         let settings = store.load_settings();
         device.set_address(settings.airtouch_host.clone(), settings.airtouch_port);
         let state = State {
+            favourites: store.load_favourites(),
             settings,
             runtime: store.load_runtime(),
             decision: None,

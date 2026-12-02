@@ -241,16 +241,26 @@ impl Store {
     }
 
     fn put<T: Serialize>(&self, key: &str, value: &T) {
-        let result = serde_json::to_string(value).map_err(anyhow::Error::from).and_then(|v| {
-            self.db().execute(
-                "insert into kv values (?, ?) on conflict(key) do update set value = excluded.value",
-                params![key, v],
-            )?;
-            Ok(())
-        });
-        if let Err(e) = result {
+        if let Err(e) = self.try_put(key, value) {
             tracing::error!("saving {key} failed: {e}");
         }
+    }
+
+    fn try_put<T: Serialize>(&self, key: &str, value: &T) -> anyhow::Result<()> {
+        let v = serde_json::to_string(value)?;
+        self.db().execute(
+            "insert into kv values (?, ?) on conflict(key) do update set value = excluded.value",
+            params![key, v],
+        )?;
+        Ok(())
+    }
+
+    pub fn load_favourites(&self) -> Vec<u8> {
+        self.get("favourites").unwrap_or_else(|| vec![3, 2, 4, 0])
+    }
+
+    pub fn save_favourites(&self, rooms: &[u8]) -> anyhow::Result<()> {
+        self.try_put("favourites", &rooms)
     }
 
     pub fn load_settings(&self) -> Settings {

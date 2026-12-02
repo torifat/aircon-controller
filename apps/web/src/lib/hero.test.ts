@@ -51,6 +51,7 @@ function state(
       power_since: 0,
     },
     zones,
+    favourites: [],
     controller: {
       status: 'running',
       reason: '',

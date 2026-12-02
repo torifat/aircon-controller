@@ -3,6 +3,7 @@
 
   import { api } from '../lib/api';
   import Stepper from '../lib/components/Stepper.svelte';
+  import Favourite from '../lib/components/Favourite.svelte';
   import Switch from '../lib/components/Switch.svelte';
   import { ago, deg } from '../lib/format';
   import { live } from '../lib/live.svelte';
@@ -119,6 +120,18 @@
   {@const card = 'overflow-hidden rounded-[20px] bg-s1'}
   {@const line = 'flex items-center gap-3 py-3 pr-3 pl-4'}
   <div class="flex flex-col gap-2 px-4 md:max-w-2xl md:px-0">
+    <h2 class="m-0 px-1 pt-4 text-[13px] font-semibold text-mu">Homepage favourites</h2>
+    <div class="rounded-[18px] bg-s1 px-4">
+      {#each zones as zone (zone.number)}
+        <div class="flex min-h-11 items-center justify-between border-b border-line last:border-0">
+          <span class="text-[15px]">{zone.name}</span>
+          <Favourite {zone} />
+        </div>
+      {:else}
+        <p class="py-3 text-sm text-mu">Waiting for rooms from AirTouch.</p>
+      {/each}
+    </div>
+
     <h2 class="m-0 px-1 pt-4 text-[13px] font-semibold text-mu">Controller</h2>
     <div class={card}>
       <div class={line}>

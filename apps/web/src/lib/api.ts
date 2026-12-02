@@ -55,6 +55,8 @@ export const api = {
   },
   settings: () => request<Settings>('GET', '/api/settings'),
   patchSettings: (patch: SettingsPatch) => request<Settings>('PATCH', '/api/settings', patch),
+  setFavourite: (zone: number, selected: boolean) =>
+    request<number[]>('PUT', `/api/zones/${zone}/favourite`, selected),
   patchZone: (zone: number, patch: ZonePatch) =>
     request<unknown>('PATCH', `/api/zones/${zone}`, patch),
   setAc: (on: boolean) => request<unknown>('PUT', '/api/ac', { on }),

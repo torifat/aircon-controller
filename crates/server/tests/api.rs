@@ -857,3 +857,36 @@ async fn summary_for_dashboards() {
     assert_eq!(body["ac"], "Offline");
     assert_eq!(body["zones"]["2"], "–");
 }
+
+#[tokio::test]
+async fn widget_favourites_persist_even_when_empty_and_do_not_control_rooms() {
+    let path = std::env::temp_dir().join(format!("aircon-favourites-{}.db", std::process::id()));
+    {
+        let env = Env::with_store(Fake::new(), Store::open(&path).unwrap());
+        assert_eq!(
+            env.get("/api/state").await["favourites"],
+            json!([3, 2, 4, 0])
+        );
+        for number in [3, 2, 4, 0] {
+            let uri = format!("/api/zones/{number}/favourite");
+            assert_eq!(
+                env.call(Method::PUT, &uri, Some(json!(false))).await.0,
+                StatusCode::OK
+            );
+        }
+        assert!(env.fake.sent.lock().unwrap().is_empty());
+    }
+    {
+        let env = Env::with_store(Fake::new(), Store::open(&path).unwrap());
+        assert_eq!(env.get("/api/state").await["favourites"], json!([]));
+        for _ in 0..2 {
+            assert_eq!(
+                env.call(Method::PUT, "/api/zones/1/favourite", Some(json!(true)))
+                    .await,
+                (StatusCode::OK, json!([1]))
+            );
+        }
+        assert!(env.fake.sent.lock().unwrap().is_empty());
+    }
+    std::fs::remove_file(path).unwrap();
+}
